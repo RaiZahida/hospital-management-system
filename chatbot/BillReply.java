@@ -1,42 +1,56 @@
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
-// Answers "How much is my bill?" for the chatbot
+// Answers "How much is my bill?" and "Show my appointments" for the chatbot
 public class BillReply {
-    private final List<Patient> patients;
-    private final BillingControl billing;
+    static final String NOT_REGISTERED = "This phone number is not registered. Please contact the reception.";
 
-    public BillReply(List<Patient> patients, BillingControl billing) {
+    private final List<Patient> patients;
+    private final VisitRecords visits;
+
+    public BillReply(List<Patient> patients, VisitRecords visits) {
         this.patients = patients;
-        this.billing = billing;
+        this.visits = visits;
     }
 
-    // The bill is given only to the phone number the patient registered with
+    // Given only to the phone number the patient registered with
     public String answer(String phone) {
-        Patient patient = findByPhone(localNumber(phone));
+        Patient patient = findPatient(phone);
         if (patient == null) {
-            return "This phone number is not registered. Please contact the reception.";
+            return NOT_REGISTERED;
         }
-        List<Bill> bills = billing.findByPatient(patient.getId());
-        if (bills.isEmpty()) {
-            return "Hello " + patient.getName() + ", you have no bill yet.";
+        List<Visit> own = visits.findByPatient(patient.getId());
+        if (own.isEmpty()) {
+            return "Hello " + patient.getName() + ", you have no appointments or bills yet. "
+                    + "Tell me your problem and I will show you free times.";
         }
-        StringBuilder reply = new StringBuilder("Hello " + patient.getName() + ", here is your bill:");
-        for (Bill bill : bills) {
+        StringBuilder reply = new StringBuilder("Hello " + patient.getName() + ", here are your appointments and bills:");
+        for (Visit visit : own) {
+            Bill bill = visits.billFor(visit);
+            reply.append("\n\n").append(visit.getDoctor()).append(", ").append(DateTimeFormatter
+                    .ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH).format(visit.getAppointment().getSlot().getStart()));
             for (BillItem item : bill.getItems()) {
-                reply.append(String.format("%n%s: Rs %,.2f", item.description(), item.amount()));
+                reply.append(String.format("\n%s: Rs %,.2f", item.description(), item.amount()));
             }
             if (bill.getDiscount().signum() > 0) {
-                reply.append(String.format("%nDiscount: -Rs %,.2f", bill.getDiscount()));
+                reply.append(String.format("\nSenior discount: -Rs %,.2f", bill.getDiscount()));
             }
-            reply.append(String.format("%nTotal: Rs %,.2f", bill.getTotal()));
-            reply.append(bill.isPaid() ? "\nStatus: Paid" : "\nStatus: Not paid");
+            reply.append(String.format("\n%s: Rs %,.2f", visit.isDone() ? "Total" : "Expected total", bill.getTotal()));
+            reply.append("\nStatus: ").append(status(visit));
         }
         return reply.toString();
     }
 
-    private Patient findByPhone(String phone) {
+    private String status(Visit visit) {
+        if (visit.isPaid()) return "Paid";
+        return visit.isDone() ? "Not paid. Please pay at the reception." : "Booked. You pay after the visit.";
+    }
+
+    Patient findPatient(String phone) {
+        String number = localNumber(phone);
         for (Patient patient : patients) {
-            if (patient.getPhone().equals(phone)) return patient;
+            if (patient.getPhone().equals(number)) return patient;
         }
         return null;
     }

@@ -1,0 +1,8 @@
+<button id="open" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>Chat with us</button>
+<section id="panel" role="dialog" aria-label="Hospital assistant" hidden>
+  <div id="top"><img src="/assets/doctor-skin.svg" alt=""><div><strong>Hospital assistant</strong><small>Appointments and bills</small></div><button id="close" aria-label="Close chat">&times;</button></div>
+  <div id="log" role="log" aria-live="polite"></div>
+  <form id="form"><input id="text" aria-label="Your message" placeholder="Write a message" maxlength="500" autocomplete="off" required><button id="send" class="button">Send</button></form>
+  <div id="note">Not medical advice. In an emergency, call 1122.</div>
+</section>
+<script src="/assets/chat.js"></script>
