@@ -6,15 +6,20 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BillReplyTest {
-    private final BillingControl billing = new BillingControl();
-    private final BillReply reply = new BillReply(
-            List.of(new Patient("P002", "Sakina Bibi", 67, "F", "03007654321", "Faisalabad")), billing);
+    private final Patient sakina = new Patient("P002", "Sakina Bibi", 67, "F", "03007654321", "Faisalabad");
+    private final VisitRecords visits = new VisitRecords(new BillingControl());
+    private final BillReply reply = new BillReply(List.of(sakina), visits);
 
-    private Bill makeBill() {
+    private Visit book() {
         Appointment a = new Appointment("P002", new TimeSlot(LocalDateTime.of(2027, 1, 4, 11, 0)),
                 Clock.systemDefaultZone());
-        a.complete();
-        return billing.generate(a, 67, new BigDecimal("100"));
+        return visits.add(sakina, 67, "Dr. Maryam", a, new BigDecimal("100"));
+    }
+
+    private Visit makeBill() {
+        Visit visit = book();
+        visits.finish(visit);
+        return visit;
     }
 
     @Test
@@ -27,7 +32,7 @@ class BillReplyTest {
 
     @Test
     void whatsAppNumberIsRecognised() {
-        makeBill().markPaid();
+        visits.pay(makeBill());
         assertTrue(reply.answer("whatsapp:+923007654321").contains("Status: Paid"));
     }
 
@@ -41,6 +46,15 @@ class BillReplyTest {
 
     @Test
     void patientWithoutBillIsTold() {
-        assertTrue(reply.answer("03007654321").contains("no bill yet"));
+        assertTrue(reply.answer("03007654321").contains("no appointments or bills yet"));
+    }
+
+    @Test
+    void bookedPatientSeesTheExpectedBill() {
+        book();
+        String text = reply.answer("03007654321");
+        assertTrue(text.contains("Dr. Maryam, 4 Jan 2027, 11:00 AM"));
+        assertTrue(text.contains("Expected total: Rs 1,280.00"));
+        assertTrue(text.contains("Status: Booked"));
     }
 }

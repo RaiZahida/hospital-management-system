@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hospital Management System</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+{{HEADER}}
+
+<section class="hero"><div class="wrap">
+  <h1>See a doctor without waiting in line</h1>
+  <p>Tell us what is wrong. We find the right doctor and book a time for you in the chat.</p>
+  <button class="button" data-say="Book an appointment">Book an appointment</button>
+  <button class="button plain" data-say="">Ask a question</button>
+</div></section>
+
+<section class="part"><div class="wrap">
+  <h2>What is bothering you?</h2>
+  <p class="lead">Choose one and we will show you the right doctor with free times.</p>
+  <div class="problems">
+    <button data-say="I have a fever">Fever or flu</button>
+    <button data-say="I have a stomach ache">Stomach pain</button>
+    <button data-say="I have a skin rash">Skin rash</button>
+    <button data-say="My hair is falling out">Hair fall</button>
+    <button data-say="My child is not feeling well">My child is unwell</button>
+    <button data-say="I have back pain">Back pain</button>
+    <button data-say="My knee hurts">Knee pain</button>
+    <button data-say="">Something else</button>
+  </div>
+</div></section>
+
+<section class="part doctors" id="doctors"><div class="wrap">
+  <h2>Our doctors</h2>
+  <p class="lead">Appointments are from 10 AM to 4 PM, starting tomorrow.</p>
+  <div class="grid">{{DOCTORS}}</div>
+</div></section>
+
+<section class="part" id="how"><div class="wrap">
+  <h2>How it works</h2>
+  <p class="lead">Four steps, from your problem to your bill.</p>
+  <ol class="steps">
+    <li><h3>Tell us the problem</h3><p>Write in the chat in English, Urdu or Roman Urdu. We show you the right doctor.</p></li>
+    <li><h3>Choose a time</h3><p>Enter your details once. You get a Patient ID and see your expected bill.</p></li>
+    <li><h3>See the doctor</h3><p>Your bill is made when the visit is done.</p></li>
+    <li><h3>Pay at the reception</h3><p>Your bill and its status are always in <a href="/my">My appointments</a>.</p></li>
+  </ol>
+</div></section>
+
+<section class="urgent"><div class="wrap">
+  <h2>Is it an emergency?</h2>
+  <p>Do not wait for an appointment. Go to the nearest emergency department or call now.</p>
+  <a href="tel:1122">Call 1122</a>
+</div></section>
+<footer><div class="wrap">Group 9, Object Oriented Analysis and Design, GCUF. This is a student project with sample data.</div></footer>
+
+{{CHAT}}
+</body>
+</html>

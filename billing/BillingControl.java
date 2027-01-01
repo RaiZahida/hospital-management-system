@@ -18,6 +18,18 @@ public class BillingControl {
             throw new IllegalStateException("This appointment is already billed");
         }
 
+        Bill bill = makeBill(appointment, age, medicineCharge);
+        bills.add(bill);
+        billed.add(appointment);
+        return bill;
+    }
+
+    // Shows what the patient will pay, before the visit. This is not saved as a bill.
+    public Bill estimate(Appointment appointment, int age, BigDecimal medicineCharge) {
+        return makeBill(appointment, age, medicineCharge);
+    }
+
+    private Bill makeBill(Appointment appointment, int age, BigDecimal medicineCharge) {
         List<BillItem> items = new ArrayList<>();
         items.add(new BillItem("Consultation fee", CONSULTATION_FEE));
         if (medicineCharge.signum() > 0) {
@@ -27,10 +39,7 @@ public class BillingControl {
         BigDecimal subtotal = items.stream().map(BillItem::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal discount = chooseDiscount(age).calculate(subtotal);
 
-        Bill bill = new Bill(appointment.getPatientId(), items, discount);
-        bills.add(bill);
-        billed.add(appointment);
-        return bill;
+        return new Bill(appointment.getPatientId(), items, discount);
     }
 
     // Picks the right strategy for this patient

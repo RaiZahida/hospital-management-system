@@ -3,79 +3,79 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.function.Predicate;
 
-// Small web page for the hospital: open http://localhost:8090
+// The website: home page at http://localhost:8090, patients at /my, staff at /staff
 public class WebApp {
     private static final int PORT = 8090;
-
-    // One row on the page: the patient, the appointment and the medicine charge
-    private record Visit(Patient patient, int age, Appointment appointment, BigDecimal medicines) { }
-
     private final BookingControl booking = new BookingControl(Clock.systemDefaultZone());
     private final DispenseControl pharmacy = new DispenseControl(Clock.systemDefaultZone());
     private final BillingControl billing = new BillingControl();
-    private final List<Visit> visits = new ArrayList<>();
-    private final Map<Visit, Bill> bills = new HashMap<>();
+    private final List<Doctor> doctors = new ArrayList<>();
+    private final PatientDirectory patients = new PatientDirectory();
+    private final VisitRecords visits = new VisitRecords(billing);
     private String message = "";
 
     public static void main(String[] args) throws IOException {
         WebApp app = new WebApp();
         app.addSampleData();
         HttpServer server = HttpServer.create(new InetSocketAddress("localhost", PORT), 0);
-        server.createContext("/", app::handle);
+        for (String path : List.of("/staff", "/finish", "/pay")) server.createContext(path, app::handle);
+        app.addChat(server);
+        server.setExecutor(Executors.newCachedThreadPool());
         server.start();
-        System.out.println("Open http://localhost:" + PORT + "  (press Ctrl + C to stop)");
-        app.startChatServer(System.getenv("CHAT_HOST"));
+        System.out.println("Website:    http://localhost:" + PORT);
+        System.out.println("Staff page: http://localhost:" + PORT + "/staff");
+        System.out.println("Press Ctrl + C to stop.");
     }
 
-    // ---------- Chatbot ----------
-
-    // A second address that only Docker containers, such as n8n, can reach
-    private void startChatServer(String host) throws IOException {
-        if (host == null || host.isBlank()) {
-            System.out.println("Chatbot address is off: n8n was not found.");
-            return;
-        }
-        HttpServer server = HttpServer.create(new InetSocketAddress(host, PORT), 0);
-        server.createContext("/api/bill", this::handleChat);
-        server.start();
-        System.out.println("n8n can use http://" + host + ":" + PORT + "/api/bill");
-    }
-
-    // n8n sends phone=..., and gets the reply as text
-    private synchronized void handleChat(HttpExchange exchange) throws IOException {
-        if (!exchange.getRequestMethod().equals("POST")) {
-            exchange.sendResponseHeaders(405, -1);
-            exchange.close();
-            return;
-        }
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        String phone = URLDecoder.decode(body.replace("phone=", ""), StandardCharsets.UTF_8);
-        List<Patient> patients = visits.stream().map(Visit::patient).toList();
-        byte[] reply = new BillReply(patients, billing).answer(phone).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
-        exchange.sendResponseHeaders(200, reply.length);
-        exchange.getResponseBody().write(reply);
-        exchange.close();
+    // The chat for patients, on the same website
+    private void addChat(HttpServer server) {
+        BillReply replies = new BillReply(patients.getPatients(), visits);
+        ChatAssistant chat = new ChatAssistant(replies, booking, doctors, Clock.systemDefaultZone(), patients, visits);
+        MyPage myPage = new MyPage(visits, this);
+        myPage.addTo(server);
+        new PatientChat(chat, patients, doctors, myPage, this).addTo(server);
     }
 
     // ---------- Sample data ----------
 
     private void addSampleData() {
-        addVisit(new Patient("P001", "Ali Khan", 25, "M", "03001234567", "Faisalabad"), 25, 10, 10);
-        addVisit(new Patient("P002", "Sakina Bibi", 67, "F", "03007654321", "Faisalabad"), 67, 11, 20);
-        addVisit(new Patient("P003", "Hamza Tariq", 34, "M", "03211234567", "Lahore"), 34, 12, 0);
+        addDoctor("Dr. Ali Ahmed", "general", "fever, flu, stomach pain and general health");
+        addDoctor("Dr. Maryam", "skin", "skin and hair problems");
+        addDoctor("Dr. Ayesha Khan", "child", "babies and children");
+        addDoctor("Dr. Sarfaraz", "bone", "back, knee and joint pain");
+        // One patient in each step, so the staff page is easy to understand
+        addVisit(new Patient("P001", "Ali Khan", 25, "M", "03001234567", "Faisalabad"), 25, 1, 10);
+        Visit unpaid = addVisit(new Patient("P002", "Sakina Bibi", 67, "F", "03007654321", "Faisalabad"), 67, -1, 20);
+        visits.finish(unpaid);
+        Visit paid = addVisit(new Patient("P003", "Hamza Tariq", 34, "M", "03211234567", "Lahore"), 34, -2, 0);
+        visits.finish(paid);
+        visits.pay(paid);
     }
 
-    // Books an appointment for tomorrow and gives the medicines through the pharmacy
-    private void addVisit(Patient patient, int age, int hour, int tablets) {
-        TimeSlot slot = new TimeSlot(LocalDate.now().plusDays(1).atTime(hour, 0));
-        Appointment appointment = booking.book(patient.getId(), slot);
+    // Each doctor works the next 7 days at these hours
+    private void addDoctor(String name, String topic, String treats) {
+        DoctorSchedule schedule = new DoctorSchedule("D" + (doctors.size() + 1));
+        for (int day = 1; day <= 7; day++) {
+            for (int hour : new int[] {10, 11, 12, 14, 15, 16}) {
+                schedule.addSlot(new TimeSlot(LocalDate.now().plusDays(day).atTime(hour, 0)));
+            }
+        }
+        doctors.add(new Doctor(name, topic, treats, schedule));
+    }
+
+    // An appointment with the general doctor at 10 AM, some days from now or before now
+    private Visit addVisit(Patient patient, int age, int days, int tablets) {
+        Doctor doctor = doctors.get(0);
+        LocalDate date = LocalDate.now().plusDays(days);
+        Appointment appointment = days > 0
+                ? booking.book(patient.getId(), booking.getFreeSlots(doctor.schedule(), date).get(0))
+                : new Appointment(patient.getId(), new TimeSlot(date.atTime(10, 0)), Clock.systemDefaultZone());
         BigDecimal charge = BigDecimal.ZERO;
         if (tablets > 0) {
             Medicine medicine = new Medicine("M001", "Paracetamol", new BigDecimal("5"), 100, 10,
@@ -84,7 +84,8 @@ public class WebApp {
                     LocalDate.now(), List.of(new PrescriptionItem(medicine, "2 daily", tablets)));
             charge = pharmacy.dispense(prescription).charge();
         }
-        visits.add(new Visit(patient, age, appointment, charge));
+        patients.add(patient, age);
+        return visits.add(patient, age, doctor.name(), appointment, charge);
     }
 
     // ---------- Requests ----------
@@ -94,9 +95,9 @@ public class WebApp {
         if (exchange.getRequestMethod().equals("POST")) {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             doAction(path, body.replace("row=", ""));
-            exchange.getResponseHeaders().set("Location", "/");
+            exchange.getResponseHeaders().set("Location", "/staff");
             exchange.sendResponseHeaders(303, -1);
-        } else if (path.equals("/")) {
+        } else if (path.equals("/staff")) {
             byte[] html = page().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
             exchange.sendResponseHeaders(200, html.length);
@@ -110,20 +111,16 @@ public class WebApp {
     // Runs when someone clicks a button
     private void doAction(String path, String row) {
         try {
-            Visit visit = visits.get(Integer.parseInt(row));
-            String name = visit.patient().getName();
+            Visit visit = visits.getAll().get(Integer.parseInt(row));
+            String name = visit.getPatient().getName();
             switch (path) {
-                case "/complete" -> {
-                    visit.appointment().complete();
-                    message = name + ": appointment completed.";
-                }
-                case "/bill" -> {
-                    bills.put(visit, billing.generate(visit.appointment(), visit.age(), visit.medicines()));
-                    message = name + ": bill generated.";
+                case "/finish" -> {
+                    visits.finish(visit);
+                    message = name + ": visit done. The bill is ready: " + Html.rupees(visit.getBill().getTotal()) + ".";
                 }
                 case "/pay" -> {
-                    bills.get(visit).markPaid();
-                    message = name + ": bill paid.";
+                    visits.pay(visit);
+                    message = name + ": payment received.";
                 }
                 default -> message = "Unknown action.";
             }
@@ -137,73 +134,47 @@ public class WebApp {
     // ---------- Page ----------
 
     private String page() {
-        StringBuilder rows = new StringBuilder();
-        for (int i = 0; i < visits.size(); i++) rows.append(row(i, visits.get(i)));
-        String note = message.isEmpty() ? "" : "<p class='note'>" + safe(message) + "</p>";
+        String note = message.isEmpty() ? "" : "<p class='notice' role='status'>" + Html.safe(message) + "</p>";
         message = "";
-        return """
-                <!doctype html><html lang="en"><head><meta charset="utf-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1">
-                <title>Hospital Management System</title><style>
-                body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f3f5f9; color: #1b2340; }
-                header { background: #1f3f8f; color: #fff; padding: 18px 32px; font-size: 20px; font-weight: 600; }
-                main { max-width: 1060px; margin: 28px auto; padding: 0 20px; }
-                h1 { font-size: 24px; margin: 0 0 16px; }
-                .box { overflow-x: auto; background: #fff; border: 1px solid #d8deea; border-radius: 8px; }
-                table { width: 100%; border-collapse: collapse; }
-                th, td { text-align: left; padding: 14px 16px; border-bottom: 1px solid #e6eaf2; vertical-align: top; }
-                th { font-size: 14px; color: #55607a; } tr:last-child td { border-bottom: 0; }
-                small { color: #55607a; } .total { font-weight: 700; }
-                .note { background: #e4ecfd; border: 1px solid #b9ccf7; padding: 10px 16px; border-radius: 8px; }
-                button { font: inherit; font-weight: 600; padding: 8px 14px; border: 0; border-radius: 6px;
-                  background: #1f3f8f; color: #fff; cursor: pointer; } button:hover { background: #17306e; }
-                .paid { color: #17693a; font-weight: 700; }
-                </style></head><body><header>Hospital Management System</header><main>
-                <h1>Appointments and bills</h1>""" + note + """
-                <div class="box"><table><tr><th>Patient</th><th>Appointment</th><th>Status</th><th>Bill</th><th></th></tr>
-                """ + rows + "</table></div></main></body></html>";
+        return Html.HEAD.formatted("Staff: appointments and bills") + "<body class='staff'>"
+                + Html.header("<a href='/'>Patient website</a>") + "<main class='wrap'><h1>Appointments and bills</h1>"
+                + "<p class='lead'>Each patient moves down this page: first the visit, then the payment.</p>" + note
+                + section("1. Waiting for the doctor", "Click the button after the doctor has seen the patient. The bill is made at once.",
+                        "Nobody is waiting.", visit -> !visit.isDone())
+                + section("2. Waiting for payment", "The visit is done. Click the button when the patient pays.",
+                        "No unpaid bills.", visit -> visit.isDone() && !visit.isPaid())
+                + section("3. Paid", "Nothing more to do.", "No paid bills yet.", Visit::isPaid)
+                + "</main></body></html>";
+    }
+
+    // One step of the flow, with the patients who are in it
+    private String section(String title, String help, String empty, Predicate<Visit> isHere) {
+        StringBuilder rows = new StringBuilder();
+        int count = 0;
+        for (int i = 0; i < visits.getAll().size(); i++) {
+            Visit visit = visits.getAll().get(i);
+            if (!isHere.test(visit)) continue;
+            rows.append(row(i, visit));
+            count++;
+        }
+        return "<section><h2>" + title + " <span class='badge'>" + count + "</span></h2><p>" + help + "</p>"
+                + (count == 0 ? "<p class='empty'>" + empty + "</p>" : "<div class='box'><table><tr><th>Patient</th>"
+                + "<th>Appointment</th><th>Bill</th><th><span hidden>Action</span></th></tr>" + rows + "</table></div>") + "</section>";
     }
 
     private String row(int i, Visit visit) {
-        Patient patient = visit.patient();
-        Bill bill = bills.get(visit);
-        boolean completed = visit.appointment().getState() instanceof CompletedState;
-        String time = visit.appointment().getSlot().getStart().format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a"));
-
-        String action;
-        if (!completed) action = button("/complete", i, "Complete");
-        else if (bill == null) action = button("/bill", i, "Generate bill");
-        else if (!bill.isPaid()) action = button("/pay", i, "Mark as paid");
-        else action = "<span class='paid'>Paid</span>";
-
-        return "<tr><td>" + safe(patient.getName()) + "<br><small>" + safe(patient.getId()) + ", age " + visit.age()
-                + "</small></td><td>" + time + "</td><td>" + (completed ? "Completed" : "Booked")
-                + "</td><td>" + billText(bill) + "</td><td>" + action + "</td></tr>";
-    }
-
-    private String billText(Bill bill) {
-        if (bill == null) return "<small>No bill yet</small>";
-        StringBuilder text = new StringBuilder();
-        for (BillItem item : bill.getItems()) {
-            text.append(safe(item.description())).append(": ").append(rupees(item.amount())).append("<br>");
-        }
-        if (bill.getDiscount().signum() > 0) {
-            text.append("Senior discount: -").append(rupees(bill.getDiscount())).append("<br>");
-        }
-        return text + "<span class='total'>Total: " + rupees(bill.getTotal()) + "</span>";
+        Patient patient = visit.getPatient();
+        String action = "<span class='badge done'>Paid</span>";
+        if (!visit.isDone()) action = button("/finish", i, "Visit done, make bill");
+        else if (!visit.isPaid()) action = button("/pay", i, "Payment received");
+        return "<tr><td><b>" + Html.safe(patient.getName()) + "</b><br><small>ID " + Html.safe(patient.getId()) + ", age "
+                + visit.getAge() + "<br>" + Html.safe(patient.getPhone()) + "</small></td><td>" + Html.safe(visit.getDoctor())
+                + "<br><small>" + Html.time(visit) + "</small></td><td>"
+                + Html.bill(visits.billFor(visit), visit.isDone() ? "Total" : "Expected total") + "</td><td>" + action + "</td></tr>";
     }
 
     private String button(String path, int row, String label) {
         return "<form method='post' action='" + path + "'><input type='hidden' name='row' value='" + row
-                + "'><button>" + label + "</button></form>";
-    }
-
-    private String rupees(BigDecimal amount) {
-        return String.format("Rs %,.2f", amount);
-    }
-
-    // Stops text from being read as HTML
-    private String safe(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+                + "'><button class='button'>" + label + "</button></form>";
     }
 }
