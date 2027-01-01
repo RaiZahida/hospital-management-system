@@ -3,6 +3,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
@@ -29,6 +30,38 @@ public class WebApp {
         server.createContext("/", app::handle);
         server.start();
         System.out.println("Open http://localhost:" + PORT + "  (press Ctrl + C to stop)");
+        app.startChatServer(System.getenv("CHAT_HOST"));
+    }
+
+    // ---------- Chatbot ----------
+
+    // A second address that only Docker containers, such as n8n, can reach
+    private void startChatServer(String host) throws IOException {
+        if (host == null || host.isBlank()) {
+            System.out.println("Chatbot address is off: n8n was not found.");
+            return;
+        }
+        HttpServer server = HttpServer.create(new InetSocketAddress(host, PORT), 0);
+        server.createContext("/api/bill", this::handleChat);
+        server.start();
+        System.out.println("n8n can use http://" + host + ":" + PORT + "/api/bill");
+    }
+
+    // n8n sends phone=..., and gets the reply as text
+    private synchronized void handleChat(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("POST")) {
+            exchange.sendResponseHeaders(405, -1);
+            exchange.close();
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String phone = URLDecoder.decode(body.replace("phone=", ""), StandardCharsets.UTF_8);
+        List<Patient> patients = visits.stream().map(Visit::patient).toList();
+        byte[] reply = new BillReply(patients, billing).answer(phone).getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+        exchange.sendResponseHeaders(200, reply.length);
+        exchange.getResponseBody().write(reply);
+        exchange.close();
     }
 
     // ---------- Sample data ----------
