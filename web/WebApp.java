@@ -26,6 +26,7 @@ public class WebApp {
         HttpServer server = HttpServer.create(new InetSocketAddress("localhost", PORT), 0);
         for (String path : List.of("/staff", "/finish", "/pay")) server.createContext(path, app::handle);
         app.addChat(server);
+        new PharmacyPage(app.pharmacy, app.visits, app).addTo(server);
         server.setExecutor(Executors.newCachedThreadPool());
         server.start();
         System.out.println("Website:    http://localhost:" + PORT);
@@ -137,7 +138,7 @@ public class WebApp {
         String note = message.isEmpty() ? "" : "<p class='notice' role='status'>" + Html.safe(message) + "</p>";
         message = "";
         return Html.HEAD.formatted("Staff: appointments and bills") + "<body class='staff'>"
-                + Html.header("<a href='/'>Patient website</a>") + "<main class='wrap'><h1>Appointments and bills</h1>"
+                + Html.header("<a href='/'>Patient website</a><a href='/pharmacy'>Pharmacy</a>") + "<main class='wrap'><h1>Appointments and bills</h1>"
                 + "<p class='lead'>Each patient moves down this page: first the visit, then the payment.</p>" + note
                 + section("1. Waiting for the doctor", "Click the button after the doctor has seen the patient. The bill is made at once.",
                         "Nobody is waiting.", visit -> !visit.isDone())
