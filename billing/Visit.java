@@ -6,7 +6,7 @@ public class Visit {
     private final int age;
     private final String doctor;
     private final Appointment appointment;
-    private final BigDecimal medicines;
+    private BigDecimal medicines;
     private Bill bill;
 
     public Visit(Patient patient, int age, String doctor, Appointment appointment, BigDecimal medicines) {
@@ -18,6 +18,14 @@ public class Visit {
     }
 
     void setBill(Bill bill) { this.bill = bill; }
+
+    // The pharmacy adds its charge here, before the bill is made
+    public void addMedicines(BigDecimal charge) {
+        if (bill != null) {
+            throw new IllegalStateException("The bill is already made");
+        }
+        medicines = medicines.add(charge);
+    }
 
     public Patient getPatient() { return patient; }
     public int getAge() { return age; }

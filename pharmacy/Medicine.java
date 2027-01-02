@@ -34,6 +34,14 @@ public class Medicine {
         return today.isAfter(expiryDate);
     }
 
+    public boolean isLowStock() {
+        return stockQuantity <= reorderLevel;
+    }
+
+    public LocalDate getExpiryDate() {
+        return expiryDate;
+    }
+
     public boolean canSupply(int quantity) {
         return quantity <= stockQuantity;
     }

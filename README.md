@@ -35,6 +35,7 @@ bash run.sh
 
 - Patient website: http://localhost:8090
 - Staff page: http://localhost:8090/staff
+- Pharmacy page: http://localhost:8090/pharmacy
 
 Press `Ctrl + C` to stop.
 
